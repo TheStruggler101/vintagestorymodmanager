@@ -6,7 +6,7 @@
     "description": "Browse, install, update, and manage Vintage Story mods from mods.vintagestory.at with preemptive dependency resolution and ModConfig editing.",
     "category": "plugin",
     "url": "https://github.com/thestruggler101/vintagestorymodmanager",
-    "update_url": "https://raw.githubusercontent.com/thestruggler101/vintagestorymodmanager/main/update.json",
+    "update_url": "https://pelican.dev/plugins/vintagestorymodmanager/update.json",
     "namespace": "TheStruggler\\VintageStoryModManager",
     "class": "VintageStoryModManagerPlugin",
     "panels": [
