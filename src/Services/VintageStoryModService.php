@@ -134,8 +134,8 @@ class VintageStoryModService
         $cacheKey = 'vs_modinfo_v2:' . md5("{$server->id}|{$folder}|{$filename}|{$size}|{$modifiedAt}");
 
         return Cache::remember($cacheKey, now()->addHours(12), function () use ($server, $folder, $filename) {
-            $tmpFile = tempnam(sys_get_temp_dir(), 'vsmod_');
-            if (!$tmpFile) {
+            $stream = fopen('php://temp', 'r+b');
+            if ($stream === false) {
                 return null;
             }
 
@@ -153,10 +153,10 @@ class VintageStoryModService
                     return null;
                 }
 
-                file_put_contents($tmpFile, $response->body());
+                fwrite($stream, $response->body()); rewind($stream); $uri = stream_get_meta_data($stream)['uri'] ?? '';
 
                 $zip = new ZipArchive();
-                if ($zip->open($tmpFile) !== true) {
+                if ($zip->open($uri) !== true) {
                     return null;
                 }
 
@@ -209,7 +209,7 @@ class VintageStoryModService
             } catch (Exception) {
                 return null;
             } finally {
-                @unlink($tmpFile);
+                fclose($stream);
             }
         });
     }
