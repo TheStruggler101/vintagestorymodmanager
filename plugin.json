@@ -1,0 +1,18 @@
+{
+    "id": "vintagestorymodmanager",
+    "name": "VintageStoryModManager",
+    "author": "TheStruggler",
+    "version": "1.0.0",
+    "description": "Browse, install, update, and manage Vintage Story mods from mods.vintagestory.at with preemptive dependency resolution and ModConfig editing.",
+    "category": "plugin",
+    "url": "https://github.com/thestruggler101/vintagestorymodmanager",
+    "update_url": "https://raw.githubusercontent.com/thestruggler101/vintagestorymodmanager/main/update.json",
+    "namespace": "TheStruggler\\VintageStoryModManager",
+    "class": "VintageStoryModManagerPlugin",
+    "panels": [
+        "server"
+    ],
+    "panel_version": "^1.0",
+    "api_version": 1,
+    "composer_packages": null
+}
