@@ -104,6 +104,34 @@ class VintageStoryModService
         });
     }
 
+    /** @return array<string, string>|null */
+    public function getServerGameVersionTag(?string $serverVersion = null): ?array
+    {
+        if (!$serverVersion) {
+            return null;
+        }
+
+        $cleanServer = ltrim(trim($serverVersion), 'vV');
+        $parts = explode('.', $cleanServer);
+        $serverMinor = count($parts) >= 2 ? "{$parts[0]}.{$parts[1]}" : $cleanServer;
+
+        foreach ($this->getGameVersions() as $tagId => $name) {
+            $cleanName = ltrim(trim((string) $name), 'vV');
+            if ($cleanName === $cleanServer) {
+                return ['tagid' => (string) $tagId, 'name' => (string) $name];
+            }
+        }
+
+        foreach ($this->getGameVersions() as $tagId => $name) {
+            $cleanName = ltrim(trim((string) $name), 'vV');
+            if ($cleanName === $serverMinor || str_starts_with($cleanName, $serverMinor . '.')) {
+                return ['tagid' => (string) $tagId, 'name' => (string) $name];
+            }
+        }
+
+        return null;
+    }
+
     /**
      * Filter out retracted or non-downloadable releases from Mod DB API responses.
      *
@@ -720,7 +748,7 @@ class VintageStoryModService
         return false;
     }
 
-    /** @return array<string, string> [tagid => versionName] */
+    /** @return array<string, string> */
     public function getGameVersions(): array
     {
         return Cache::remember('vs_moddb:gameversions', now()->addMinutes(self::GAME_VERSIONS_CACHE_MINUTES), function () {

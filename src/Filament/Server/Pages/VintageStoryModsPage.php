@@ -189,8 +189,35 @@ class VintageStoryModsPage extends Page implements HasTable
                 $dir = $sortDirection === 'desc' ? -1 : 1;
 
                 if ($this->activeTab === 'browse') {
+                    /** @var Server $server */
+                    $server = Filament::getTenant();
+                    $serverVer = $service->getServerGameVersion($server);
+                    $serverTag = $service->getServerGameVersionTag($serverVer);
+
                     $gvFilter = $filters['game_version']['value'] ?? null;
-                    $mods = $service->getCatalog($gvFilter);
+                    $compatibilityFilter = $filters['compatibility']['value'] ?? null;
+
+                    if ($compatibilityFilter === 'compatible' && $serverTag) {
+                        $gvFilter = $serverTag['tagid'];
+                        $mods = $service->getCatalog($gvFilter);
+                    } elseif ($compatibilityFilter === 'compatible') {
+                        $mods = [];
+                    } elseif ($compatibilityFilter === 'incompatible') {
+                        $compatibleIds = [];
+                        if ($serverTag) {
+                            foreach ($service->getCatalog($serverTag['tagid']) as $compatibleMod) {
+                                if (!empty($compatibleMod['modid'])) {
+                                    $compatibleIds[(string) $compatibleMod['modid']] = true;
+                                }
+                            }
+                        }
+                        $mods = array_values(array_filter(
+                            $service->getCatalog(),
+                            fn (array $mod) => !isset($compatibleIds[(string) ($mod['modid'] ?? '')])
+                        ));
+                    } else {
+                        $mods = $service->getCatalog($gvFilter);
+                    }
 
                     if ($search) {
                         $q = strtolower($search);
@@ -229,12 +256,33 @@ class VintageStoryModsPage extends Page implements HasTable
                     $perPage = 25;
                     $slice = array_slice($mods, ($page - 1) * $perPage, $perPage);
 
-                    $normalized = array_map(function (array $m) {
+                    $normalized = array_map(function (array $m) use ($service, $serverVer) {
                         $installed = $this->findInstalledMatch($m);
                         $m['id'] = (string) ($m['modid'] ?? uniqid());
                         $m['logo_url'] = !empty($m['logo'])
                             ? (str_starts_with($m['logo'], 'http') ? $m['logo'] : 'https://mods.vintagestory.at/' . ltrim($m['logo'], '/'))
                             : null;
+                        $m['side'] = strtolower(trim((string) ($m['side'] ?? 'both')));
+                        $m['is_client_only'] = $m['side'] === 'client';
+
+                        $details = !empty($m['modid']) ? $service->getModDetails($m['modid']) : null;
+                        $releases = $service->filterValidReleases($details['releases'] ?? []);
+                        $compatibleRelease = $releases ? $service->findBestCompatibleRelease($releases, $serverVer) : null;
+
+                        if (!$serverVer) {
+                            $m['compatibility_status'] = 'unknown';
+                            $m['compatible_version'] = null;
+                        } elseif (empty($releases)) {
+                            $m['compatibility_status'] = 'unknown';
+                            $m['compatible_version'] = null;
+                        } elseif ($compatibleRelease) {
+                            $m['compatibility_status'] = 'compatible';
+                            $m['compatible_version'] = $compatibleRelease['modversion'] ?? null;
+                        } else {
+                            $m['compatibility_status'] = 'incompatible';
+                            $m['compatible_version'] = null;
+                        }
+
                         $m['installed_version'] = $installed['version'] ?? null;
                         $m['installed_filename'] = $installed['filename'] ?? null;
                         return $m;
@@ -422,6 +470,25 @@ class VintageStoryModsPage extends Page implements HasTable
                     ->formatStateUsing(fn ($state) => $state ? Carbon::parse($state)->diffForHumans() : '')
                     ->toggleable()
                     ->visible(fn () => $this->activeTab === 'browse'),
+                TextColumn::make('compatibility_status')
+                    ->label('Compatibility')
+                    ->badge()
+                    ->formatStateUsing(function ($state, array $record) {
+                        if ($state === 'compatible') {
+                            return 'Compatible' . (!empty($record['compatible_version']) ? ' · v' . $record['compatible_version'] : '');
+                        }
+                        if ($state === 'incompatible') {
+                            return 'Warning · Not compatible';
+                        }
+                        return 'Compatibility unknown';
+                    })
+                    ->color(fn ($state) => match ($state) {
+                        'compatible' => 'success',
+                        'incompatible' => 'danger',
+                        default => 'gray',
+                    })
+                    ->toggleable()
+                    ->visible(fn () => $this->activeTab === 'browse'),
             ])
             ->filters([
                 SelectFilter::make('status')
@@ -453,6 +520,13 @@ class VintageStoryModsPage extends Page implements HasTable
                         'both' => 'Both (Client & Server)',
                         'server' => 'Server Only',
                         'client' => 'Client Only',
+                    ])
+                    ->visible(fn () => $this->activeTab === 'browse'),
+                SelectFilter::make('compatibility')
+                    ->label('Compatibility')
+                    ->options([
+                        'compatible' => 'Compatible with Server',
+                        'incompatible' => 'Not Compatible with Server',
                     ])
                     ->visible(fn () => $this->activeTab === 'browse'),
             ])
@@ -684,18 +758,63 @@ class VintageStoryModsPage extends Page implements HasTable
                         }
                     }),
 
-                // Browse Mod DB: Quick Install Latest Compatible Release (confirms if client-only)
+                // Browse Mod DB: Quick Install Latest Compatible Release
                 Action::make('install_latest')
                     ->iconButton()
                     ->icon('tabler-download')
-                    ->color(fn (array $record) => strtolower((string) ($record['side'] ?? '')) === 'client' ? 'warning' : 'success')
-                    ->tooltip(fn (array $record) => strtolower((string) ($record['side'] ?? '')) === 'client'
-                        ? 'Install Client-Only Mod (not usually needed on servers)'
-                        : 'Install Latest Compatible Release')
-                    ->requiresConfirmation(fn (array $record) => strtolower((string) ($record['side'] ?? '')) === 'client')
+                    ->color('success')
+                    ->tooltip('Install Latest Compatible Release')
+                    ->visible(fn (array $record) => $canManage
+                        && $this->activeTab === 'browse'
+                        && empty($record['installed_version'])
+                        && !($record['is_client_only'] ?? false))
+                    ->action(function (array $record) {
+                        try {
+                            /** @var Server $server */
+                            $server = Filament::getTenant();
+                            $details = $this->service()->getModDetails($record['modid']);
+                            $releases = $this->service()->filterValidReleases($details['releases'] ?? []);
+
+                            if (empty($releases)) {
+                                throw new Exception('No active releases found for this mod.');
+                            }
+
+                            $serverVer = $this->service()->getServerGameVersion($server);
+                            $bestRelease = $this->service()->findBestCompatibleRelease($releases, $serverVer);
+
+                            if (!$bestRelease) {
+                                throw new Exception("No release tagged for Vintage Story {$serverVer}. Click the Versions list icon to pick one manually.");
+                            }
+
+                            $savedAs = $this->service()->downloadModRelease($server, $record, $bestRelease);
+                            $this->refreshState();
+                            $this->notifyRestartNeeded(
+                                'Installed ' . ($record['name'] ?? 'Mod'),
+                                "Saved {$savedAs} (v" . ($bestRelease['modversion'] ?? '?') . ")"
+                            );
+                        } catch (Exception $e) {
+                            report($e);
+                            Notification::make()
+                                ->title('Install failed')
+                                ->body($e->getMessage())
+                                ->danger()
+                                ->send();
+                        }
+                    }),
+
+                // Browse Mod DB: Client-only mods require an explicit warning.
+                Action::make('install_client_only')
+                    ->iconButton()
+                    ->icon('tabler-download')
+                    ->color('warning')
+                    ->tooltip('Install Client-Only Mod (not usually needed on servers)')
+                    ->requiresConfirmation()
                     ->modalHeading('Client-Only Mod Warning')
                     ->modalDescription('This mod is tagged as Client-Only on Mod DB. Dedicated servers usually do not need client mods and may log errors. Install anyway?')
-                    ->visible(fn (array $record) => $canManage && $this->activeTab === 'browse' && empty($record['installed_version']))
+                    ->visible(fn (array $record) => $canManage
+                        && $this->activeTab === 'browse'
+                        && empty($record['installed_version'])
+                        && ($record['is_client_only'] ?? false))
                     ->action(function (array $record) {
                         try {
                             /** @var Server $server */
