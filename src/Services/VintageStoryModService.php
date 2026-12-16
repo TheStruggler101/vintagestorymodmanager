@@ -1206,6 +1206,11 @@ class VintageStoryModService
             throw new Exception('No downloadable release file found on Mod DB.');
         }
 
+        if (!empty($release['fileid']) && preg_match('#^/?download//#', $mainFile)) {
+            $fileId = rawurlencode((string) $release['fileid']);
+            $mainFile = preg_replace('#^/?download//#', "/download/{$fileId}/", $mainFile, 1);
+        }
+
         $url = str_starts_with($mainFile, 'http')
             ? $mainFile
             : 'https://mods.vintagestory.at' . (str_starts_with($mainFile, '/') ? '' : '/') . $mainFile;

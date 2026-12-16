@@ -2,7 +2,7 @@
     "id": "vintagestorymodmanager",
     "name": "VintageStoryModManager",
     "author": "TheStruggler",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "description": "Browse, install, update, and manage Vintage Story mods from mods.vintagestory.at with preemptive dependency resolution and ModConfig editing.",
     "category": "plugin",
     "url": "https://github.com/thestruggler101/vintagestorymodmanager",
